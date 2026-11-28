@@ -12,6 +12,10 @@ internal sealed class InMemoryNotificationRepository : INotificationRepository
     private readonly Dictionary<string, EscalationPolicy> _policies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, EscalationState> _escalations = new(StringComparer.Ordinal);
 
+    public bool IsHealthy { get; set; } = true;
+
+    public Exception? HealthException { get; set; }
+
     public void Add(UserProfile user)
     {
         lock (_gate)
@@ -41,6 +45,22 @@ internal sealed class InMemoryNotificationRepository : INotificationRepository
         lock (_gate)
         {
             _policies[policy.Id] = policy;
+        }
+    }
+
+    public void Remove(EscalationPolicy policy)
+    {
+        lock (_gate)
+        {
+            _policies.Remove(policy.Id);
+        }
+    }
+
+    public void Remove(Team team)
+    {
+        lock (_gate)
+        {
+            _teams.Remove(team.Id);
         }
     }
 
@@ -227,5 +247,13 @@ internal sealed class InMemoryNotificationRepository : INotificationRepository
         }
     }
 
-    public Task<bool> CheckHealthAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+    public Task<bool> CheckHealthAsync(CancellationToken cancellationToken)
+    {
+        if (HealthException is not null)
+        {
+            throw HealthException;
+        }
+
+        return Task.FromResult(IsHealthy);
+    }
 }

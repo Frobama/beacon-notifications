@@ -33,7 +33,15 @@ jobs:
 
       - name: Tests
         if: hashFiles('**/*.sln', '**/*.csproj') != ''
-        run: dotnet test --no-build -c Release --collect:"XPlat Code Coverage"
+        run: dotnet test --no-build -c Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:CoverletOutput=TestResults/coverage.cobertura.xml /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total /p:ExcludeByFile="**/gen/**/*.cs"
+
+      - name: Upload coverage report
+        if: always() && hashFiles('**/*.csproj') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: notifications-coverage
+          path: 'tests/Beacon.Notifications.Tests/TestResults/coverage.cobertura.xml'
+          if-no-files-found: warn
 
       - name: Build de imagen Docker
         if: hashFiles('Dockerfile') != ''

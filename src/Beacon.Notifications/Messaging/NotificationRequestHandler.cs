@@ -187,7 +187,8 @@ public sealed class NotificationRequestHandler(
         {
             await ReplyErrorAsync(message, "INVALID_ARGUMENT", exception.Message, cancellationToken);
         }
-        catch (InvalidProtocolBufferException exception)
+        catch (Exception exception) when (
+            exception is InvalidProtocolBufferException or InvalidJsonException)
         {
             await ReplyErrorAsync(message, "INVALID_ARGUMENT", "Request payload is not valid Protobuf JSON.", cancellationToken);
             logger.LogWarning(exception, "Invalid Protobuf JSON request on {Subject}", message.Subject);

@@ -1,3 +1,4 @@
+using Beacon.Notifications.Messaging;
 using Beacon.Notifications.Persistence;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,6 +9,7 @@ namespace Beacon.Notifications.Services;
 public sealed class EscalationWorker(
     INotificationRepository repository,
     EscalationService escalationService,
+    GracefulMessageProcessor messageProcessor,
     IOptions<EscalationSettings> options,
     ILogger<EscalationWorker> logger) : BackgroundService
 {
@@ -23,11 +25,18 @@ public sealed class EscalationWorker(
                 var dueEscalations = await repository.GetDueEscalationsAsync(now, stoppingToken);
                 foreach (var escalation in dueEscalations)
                 {
+                    if (stoppingToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
                     try
                     {
-                        await escalationService.ProcessDueEscalationAsync(
-                            escalation.IncidentId,
-                            now,
+                        await messageProcessor.ProcessAsync(
+                            processingToken => escalationService.ProcessDueEscalationAsync(
+                                escalation.IncidentId,
+                                now,
+                                processingToken),
                             stoppingToken);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
