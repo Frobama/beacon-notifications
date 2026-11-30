@@ -27,6 +27,13 @@ public interface INotificationRepository
         DateTime? nextEscalationAt,
         EscalationStatus status,
         CancellationToken cancellationToken);
+    Task<EscalationState?> ForceAdvanceEscalationAsync(
+        string incidentId,
+        int expectedLevel,
+        int nextLevel,
+        DateTime? nextEscalationAt,
+        EscalationStatus status,
+        CancellationToken cancellationToken);
     Task<bool> StopEscalationAsync(string incidentId, CancellationToken cancellationToken);
     Task<bool> CheckHealthAsync(CancellationToken cancellationToken);
 }

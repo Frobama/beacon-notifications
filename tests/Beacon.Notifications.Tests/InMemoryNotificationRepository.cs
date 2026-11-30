@@ -231,6 +231,29 @@ internal sealed class InMemoryNotificationRepository : INotificationRepository
         }
     }
 
+    public Task<EscalationState?> ForceAdvanceEscalationAsync(
+        string incidentId,
+        int expectedLevel,
+        int nextLevel,
+        DateTime? nextEscalationAt,
+        EscalationStatus status,
+        CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            if (!_escalations.TryGetValue(incidentId, out var state) ||
+                state.CurrentLevel != expectedLevel)
+            {
+                return Task.FromResult<EscalationState?>(null);
+            }
+
+            state.CurrentLevel = nextLevel;
+            state.NextEscalationAt = nextEscalationAt;
+            state.Status = status;
+            return Task.FromResult<EscalationState?>(state);
+        }
+    }
+
     public Task<bool> StopEscalationAsync(string incidentId, CancellationToken cancellationToken)
     {
         lock (_gate)

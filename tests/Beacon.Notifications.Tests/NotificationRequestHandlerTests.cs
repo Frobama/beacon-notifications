@@ -128,6 +128,22 @@ public sealed class NotificationRequestHandlerTests
         Assert.Equal("INVALID_ARGUMENT", reply.Headers?["Beacon-Error-Code"].ToString());
     }
 
+    [Fact]
+    public async Task ForceEscalationReturnsNotFoundForUnknownIncident()
+    {
+        var repository = CreateRepository(DateTime.UtcNow);
+        var (handler, connection, replies) = CreateHandler(repository);
+
+        await handler.HandleForceEscalationAsync(CreateMessage(
+            connection.Object,
+            "notifications.escalation.force",
+            "{\"incidentId\":\"missing\"}"), CancellationToken.None);
+
+        var reply = Assert.Single(replies);
+        Assert.Empty(reply.Payload);
+        Assert.Equal("NOT_FOUND", reply.Headers?["Beacon-Error-Code"].ToString());
+    }
+
     private static async Task InvokeAsync(
         NotificationRequestHandler handler,
         string subject,
@@ -166,6 +182,12 @@ public sealed class NotificationRequestHandlerTests
         var handler = new NotificationRequestHandler(
             repository,
             new OnCallService(repository),
+            new EscalationService(
+                repository,
+                new OnCallService(repository),
+                new NullChannel(),
+                new NullPublisher(),
+                NullLogger<EscalationService>.Instance),
             NullLogger<NotificationRequestHandler>.Instance);
         return (handler, connection, replies);
     }
@@ -198,4 +220,29 @@ public sealed class NotificationRequestHandlerTests
     }
 
     private sealed record Reply(byte[] Payload, NatsHeaders? Headers);
+
+    private sealed class NullChannel : Beacon.Notifications.Channels.INotificationChannel
+    {
+        public string Name => "log";
+
+        public Task<bool> SendAsync(string message, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
+    }
+
+    private sealed class NullPublisher : INotificationEventPublisher
+    {
+        public Task PublishNotificationSentAsync(
+            string incidentId,
+            OnCallPerson recipient,
+            string channel,
+            bool success,
+            CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PublishEscalationTriggeredAsync(
+            string incidentId,
+            int fromLevel,
+            int toLevel,
+            IReadOnlyCollection<OnCallPerson> recipients,
+            CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 }

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Beacon.Notifications.Models;
 using Beacon.Notifications.Persistence;
 using Beacon.Notifications.Services;
@@ -14,6 +15,7 @@ namespace Beacon.Notifications.Messaging;
 public sealed class NotificationRequestHandler(
     INotificationRepository repository,
     OnCallService onCallService,
+    EscalationService escalationService,
     ILogger<NotificationRequestHandler> logger)
 {
     public Task HandleOnCallAsync(NatsMsg<byte[]> message, CancellationToken cancellationToken) =>
@@ -154,6 +156,59 @@ public sealed class NotificationRequestHandler(
                 };
             },
             cancellationToken);
+
+    public async Task HandleForceEscalationAsync(NatsMsg<byte[]> message, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(message.ReplyTo))
+        {
+            logger.LogWarning("Ignoring request on {Subject} without a reply subject", message.Subject);
+            return;
+        }
+
+        try
+        {
+            var json = message.Data is { Length: > 0 }
+                ? Encoding.UTF8.GetString(message.Data)
+                : "{}";
+            using var document = JsonDocument.Parse(json);
+            var incidentId = document.RootElement.TryGetProperty("incidentId", out var property)
+                ? property.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(incidentId))
+            {
+                throw new ArgumentException("incidentId is required.");
+            }
+
+            var result = await escalationService.ForceEscalateAsync(incidentId, cancellationToken);
+            var response = JsonSerializer.Serialize(new
+            {
+                previousLevel = result.PreviousLevel,
+                currentLevel = result.CurrentLevel,
+                status = result.Status.ToString()
+            });
+            await message.ReplyAsync(
+                Encoding.UTF8.GetBytes(response),
+                cancellationToken: cancellationToken);
+        }
+        catch (KeyNotFoundException exception)
+        {
+            await ReplyErrorAsync(message, "NOT_FOUND", exception.Message, cancellationToken);
+        }
+        catch (ArgumentException exception)
+        {
+            await ReplyErrorAsync(message, "INVALID_ARGUMENT", exception.Message, cancellationToken);
+        }
+        catch (JsonException exception)
+        {
+            await ReplyErrorAsync(message, "INVALID_ARGUMENT", "Request payload is not valid JSON.", cancellationToken);
+            logger.LogWarning(exception, "Invalid JSON request on {Subject}", message.Subject);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Request handler failed for {Subject}", message.Subject);
+            await ReplyErrorAsync(message, "INTERNAL", "The request could not be completed.", cancellationToken);
+        }
+    }
 
     private async Task HandleAsync<TRequest, TResponse>(
         NatsMsg<byte[]> message,

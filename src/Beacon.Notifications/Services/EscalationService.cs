@@ -236,6 +236,84 @@ public sealed class EscalationService(
         }
     }
 
+    public async Task<EscalationResult> ForceEscalateAsync(
+        string incidentId,
+        CancellationToken cancellationToken)
+    {
+        var state = await repository.GetEscalationAsync(incidentId, cancellationToken)
+            ?? throw new KeyNotFoundException($"No escalation is tracked for incident '{incidentId}'.");
+
+        if (state.Status == EscalationStatus.Exhausted)
+        {
+            throw new ArgumentException("Escalation is already exhausted.");
+        }
+
+        var policies = await repository.GetPoliciesAsync(state.TeamId, cancellationToken);
+        var policy = policies.FirstOrDefault(item => item.Id == state.PolicyId)
+            ?? throw new InvalidOperationException(
+                $"Escalation policy '{state.PolicyId}' for incident '{incidentId}' no longer exists.");
+        var levels = policy.Levels.OrderBy(level => level.Level).ToArray();
+        var current = levels.FirstOrDefault(level => level.Level == state.CurrentLevel)
+            ?? throw new ArgumentException(
+                $"Escalation policy '{policy.Id}' does not contain level {state.CurrentLevel}.");
+        var next = levels.FirstOrDefault(level => level.Level > current.Level)
+            ?? throw new ArgumentException("Escalation is already at its final level.");
+
+        var team = await repository.GetTeamAsync(state.TeamId, cancellationToken)
+            ?? throw new KeyNotFoundException($"Team '{state.TeamId}' was not found.");
+
+        var previousLevel = state.CurrentLevel;
+        var now = DateTime.UtcNow;
+        var recipients = await onCallService.GetLevelRecipientsAsync(
+            team,
+            policy,
+            next.Level,
+            now,
+            cancellationToken);
+        var nextStatus = recipients.Count == 0 && !levels.Any(level => level.Level > next.Level)
+            ? EscalationStatus.Exhausted
+            : EscalationStatus.Active;
+        DateTime? nextAt = recipients.Count == 0 || nextStatus == EscalationStatus.Exhausted
+            ? nextStatus == EscalationStatus.Active ? now : null
+            : now.AddMinutes(Math.Max(0, next.WaitMinutes));
+
+        var updated = await repository.ForceAdvanceEscalationAsync(
+            state.IncidentId,
+            previousLevel,
+            next.Level,
+            nextAt,
+            nextStatus,
+            cancellationToken)
+            ?? throw new InvalidOperationException(
+                "The escalation state changed concurrently; try again.");
+
+        await eventPublisher.PublishEscalationTriggeredAsync(
+            incidentId,
+            previousLevel,
+            next.Level,
+            recipients,
+            cancellationToken);
+        if (recipients.Count > 0)
+        {
+            await NotifyPeopleAsync(updated, next.Level, recipients, cancellationToken);
+        }
+        else
+        {
+            logger.LogWarning(
+                "No one is on call at escalation level {Level} for incident {IncidentId}",
+                next.Level,
+                incidentId);
+        }
+
+        logger.LogInformation(
+            "Manually escalated incident {IncidentId} from level {FromLevel} to level {ToLevel}",
+            incidentId,
+            previousLevel,
+            next.Level);
+
+        return new EscalationResult(previousLevel, next.Level, updated.Status);
+    }
+
     private async Task NotifyPeopleAsync(
         EscalationState state,
         int level,

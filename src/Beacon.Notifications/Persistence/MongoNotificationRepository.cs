@@ -187,6 +187,27 @@ public sealed class MongoNotificationRepository : INotificationRepository
             cancellationToken);
     }
 
+    public async Task<EscalationState?> ForceAdvanceEscalationAsync(
+        string incidentId,
+        int expectedLevel,
+        int nextLevel,
+        DateTime? nextEscalationAt,
+        EscalationStatus status,
+        CancellationToken cancellationToken)
+    {
+        var filter = Builders<EscalationState>.Filter.Eq(item => item.IncidentId, incidentId) &
+                     Builders<EscalationState>.Filter.Eq(item => item.CurrentLevel, expectedLevel);
+        var update = Builders<EscalationState>.Update
+            .Set(item => item.CurrentLevel, nextLevel)
+            .Set(item => item.NextEscalationAt, nextEscalationAt)
+            .Set(item => item.Status, status);
+        return await _escalations.FindOneAndUpdateAsync(
+            filter,
+            update,
+            new FindOneAndUpdateOptions<EscalationState> { ReturnDocument = ReturnDocument.After },
+            cancellationToken);
+    }
+
     public async Task<bool> StopEscalationAsync(string incidentId, CancellationToken cancellationToken)
     {
         var filter = Builders<EscalationState>.Filter.Eq(item => item.IncidentId, incidentId) &

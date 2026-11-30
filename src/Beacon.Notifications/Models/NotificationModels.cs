@@ -100,3 +100,5 @@ public enum EscalationStatus
 }
 
 public sealed record OnCallPerson(string UserId, string Name, string Email, int Level);
+
+public sealed record EscalationResult(int PreviousLevel, int CurrentLevel, EscalationStatus Status);

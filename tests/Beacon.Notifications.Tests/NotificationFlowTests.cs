@@ -161,6 +161,59 @@ public sealed class NotificationFlowTests
     }
 
     [Fact]
+    public async Task ForceEscalationAdvancesOneLevelAndNotifiesNextResponder()
+    {
+        var repository = CreateDemoRepository(DateTime.UtcNow);
+        var channel = new FakeNotificationChannel();
+        var publisher = new FakeEventPublisher();
+        var service = CreateEscalationService(repository, channel, publisher);
+        await service.HandleIncidentOpenedAsync(CreateIncident("incident-force"), CancellationToken.None);
+
+        var result = await service.ForceEscalateAsync("incident-force", CancellationToken.None);
+
+        Assert.Equal(1, result.PreviousLevel);
+        Assert.Equal(2, result.CurrentLevel);
+        Assert.Equal(EscalationStatus.Active, result.Status);
+        Assert.Contains("Bruno", channel.Messages[^1]);
+        Assert.Contains(publisher.Escalations, item => item.From == 1 && item.To == 2);
+        Assert.Equal(
+            2,
+            (await repository.GetEscalationAsync("incident-force", CancellationToken.None))?.CurrentLevel);
+    }
+
+    [Fact]
+    public async Task ForceEscalationReactivatesAcknowledgedIncident()
+    {
+        var repository = CreateDemoRepository(DateTime.UtcNow);
+        var channel = new FakeNotificationChannel();
+        var service = CreateEscalationService(repository, channel, new FakeEventPublisher());
+        await service.HandleIncidentOpenedAsync(CreateIncident("incident-force-ack"), CancellationToken.None);
+        await service.HandleIncidentAcknowledgedAsync(
+            new IncidentAcknowledged { IncidentId = "incident-force-ack" },
+            CancellationToken.None);
+
+        var result = await service.ForceEscalateAsync("incident-force-ack", CancellationToken.None);
+
+        Assert.Equal(2, result.CurrentLevel);
+        Assert.Equal(EscalationStatus.Active, result.Status);
+        Assert.Contains("Bruno", channel.Messages[^1]);
+    }
+
+    [Fact]
+    public async Task ForceEscalationFailsWhenAtFinalLevel()
+    {
+        var repository = CreateDemoRepository(DateTime.UtcNow);
+        var service = CreateEscalationService(repository, new FakeNotificationChannel(), new FakeEventPublisher());
+        await service.HandleIncidentOpenedAsync(CreateIncident("incident-force-exhausted"), CancellationToken.None);
+
+        await service.ForceEscalateAsync("incident-force-exhausted", CancellationToken.None);
+        await service.ForceEscalateAsync("incident-force-exhausted", CancellationToken.None);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => service.ForceEscalateAsync("incident-force-exhausted", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task PublishesFailedDeliveryForEachPersonWithoutStoppingEscalation()
     {
         var repository = CreateDemoRepository(DateTime.UtcNow);

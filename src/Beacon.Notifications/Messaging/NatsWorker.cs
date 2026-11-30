@@ -72,6 +72,10 @@ public sealed class NatsWorker(
             ConsumeRequestsAsync(
                 "notifications.schedule.create",
                 requestHandler.HandleCreateScheduleAsync,
+                stoppingToken),
+            ConsumeRequestsAsync(
+                "notifications.escalation.force",
+                requestHandler.HandleForceEscalationAsync,
                 stoppingToken));
     }
 
