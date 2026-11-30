@@ -18,7 +18,6 @@ jobs:
       - name: Generar stubs de contratos
         run: make proto
 
-      # Los pasos siguientes se activan solos cuando exista el proyecto .NET (Fase 2).
       - uses: actions/setup-dotnet@v4
         if: hashFiles('**/*.sln', '**/*.csproj') != ''
         with:
@@ -34,7 +33,7 @@ jobs:
 
       - name: Tests
         if: hashFiles('**/*.sln', '**/*.csproj') != ''
-        run: dotnet test --no-build -c Release
+        run: dotnet test --no-build -c Release --collect:"XPlat Code Coverage"
 
       - name: Build de imagen Docker
         if: hashFiles('Dockerfile') != ''

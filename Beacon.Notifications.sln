@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Beacon.Notifications", "src\Beacon.Notifications\Beacon.Notifications.csproj", "{171115CE-4A92-49CE-8B1D-09153655C152}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Beacon.Notifications.Tests", "tests\Beacon.Notifications.Tests\Beacon.Notifications.Tests.csproj", "{1D8A332F-D805-4A07-B08F-4F119A677813}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{171115CE-4A92-49CE-8B1D-09153655C152}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{171115CE-4A92-49CE-8B1D-09153655C152}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{171115CE-4A92-49CE-8B1D-09153655C152}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{171115CE-4A92-49CE-8B1D-09153655C152}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1D8A332F-D805-4A07-B08F-4F119A677813}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1D8A332F-D805-4A07-B08F-4F119A677813}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1D8A332F-D805-4A07-B08F-4F119A677813}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1D8A332F-D805-4A07-B08F-4F119A677813}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
