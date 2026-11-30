@@ -6,7 +6,7 @@ proto: ## Genera los stubs desde beacon-contracts
 	buf generate "$(CONTRACTS_URL)#tag=$(CONTRACTS_TAG)" --template buf.gen.yaml
 
 test: proto
-	dotnet test Beacon.Notifications.sln -c Release --collect:"XPlat Code Coverage"
+	dotnet test Beacon.Notifications.sln -c Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:CoverletOutput=TestResults/coverage.cobertura.xml /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total /p:ExcludeByFile="**/gen/**/*.cs"
 
 build: proto
 	dotnet build Beacon.Notifications.sln -c Release

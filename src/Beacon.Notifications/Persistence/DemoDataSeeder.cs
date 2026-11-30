@@ -6,14 +6,29 @@ namespace Beacon.Notifications.Persistence;
 
 public sealed class DemoDataSeeder(
     INotificationRepository repository,
-    ILogger<DemoDataSeeder> logger) : IHostedService
+    ILogger<DemoDataSeeder> logger) : BackgroundService
 {
-    public async Task StartAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await repository.EnsureIndexesAsync(cancellationToken);
-        await repository.SeedDemoDataAsync(DateTime.UtcNow, cancellationToken);
-        logger.LogInformation("MongoDB indexes verified and demo data initialized when required");
-    }
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await repository.EnsureIndexesAsync(stoppingToken);
+                await repository.SeedDemoDataAsync(DateTime.UtcNow, stoppingToken);
+                logger.LogInformation("MongoDB indexes verified and demo data initialized when required");
+                return;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Could not initialize MongoDB indexes and demo data; retrying shortly");
+            }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+        }
+    }
 }

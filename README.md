@@ -32,6 +32,8 @@ La configuración base está en `src/Beacon.Notifications/appsettings.json`. Las
 | `Channel__WebhookUrl` | vacío | Webhook obligatorio para Discord/Slack |
 | `Escalation__PollIntervalSeconds` | `5` | Frecuencia del worker de escalamientos |
 | `HostOptions__ShutdownTimeoutSeconds` | `30` | Tiempo máximo para apagar los workers |
+| `HostOptions__WorkerDrainTimeoutSeconds` | `20` | Tiempo máximo para terminar mensajes en curso durante el apagado |
+| `Http__Url` | `http://0.0.0.0:8080` | Dirección HTTP de salud |
 
 Discord y Slack envían el mensaje a un webhook HTTP; Discord usa la propiedad `content` y Slack `text`. Al usar un webhook real, configura la URL por entorno y no la guardes en el repositorio. La aplicación falla al arrancar si el tipo del canal no es válido o falta el webhook.
 
@@ -53,13 +55,14 @@ Levanta MongoDB y NATS (por ejemplo, con [`beacon-infra`](https://github.com/Fro
 ```powershell
 buf generate "https://github.com/Frobama/beacon-contracts.git#tag=v0.2.0" --template buf.gen.yaml
 dotnet restore Beacon.Notifications.sln
-dotnet test Beacon.Notifications.sln -c Release --collect:"XPlat Code Coverage"
+dotnet test Beacon.Notifications.sln -c Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:CoverletOutput=TestResults/coverage.cobertura.xml /p:Threshold=60 /p:ThresholdType=line /p:ThresholdStat=total /p:ExcludeByFile="**/gen/**/*.cs"
 dotnet run --project src/Beacon.Notifications/Beacon.Notifications.csproj
 ```
 
 También están disponibles `make test`, `make build`, `make run` y `make docker` en entornos con GNU Make. `make proto` genera el código C# en `gen/csharp` usando el plugin `buf.build/protocolbuffers/csharp:v28.3`, alineado con `Google.Protobuf 3.28.3`. Los archivos generados no se versionan.
 
 El servicio usa los puertos de infraestructura `4222` (NATS) y `27017` (MongoDB); no expone HTTP ni gRPC en esta fase.
+El puerto HTTP `8080` ofrece `GET /livez` (proceso vivo) y `GET /readyz` (MongoDB y NATS disponibles). `readyz` responde `503` si alguna dependencia no está disponible. En Kubernetes, guarda `Channel__WebhookUrl` en un Secret y expón ese Secret como variable de entorno; no incluyas una URL real en ConfigMaps ni en el repositorio.
 
 ## Canales
 

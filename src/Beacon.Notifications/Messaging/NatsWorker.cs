@@ -12,13 +12,32 @@ public sealed class NatsWorker(
     INatsConnection connection,
     EscalationService escalationService,
     NotificationRequestHandler requestHandler,
+    GracefulMessageProcessor messageProcessor,
     ILogger<NatsWorker> logger) : BackgroundService
 {
     private const string QueueGroup = "notifications";
+    private static readonly TimeSpan ConnectionRetryDelay = TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await connection.ConnectAsync();
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await connection.ConnectAsync();
+                break;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(
+                    exception,
+                    "Could not connect to NATS; retrying in {RetryDelay}",
+                    ConnectionRetryDelay);
+                await Task.Delay(ConnectionRetryDelay, stoppingToken);
+            }
+        }
+
+        stoppingToken.ThrowIfCancellationRequested();
         logger.LogInformation("Connected to NATS; consuming notification subjects");
 
         await Task.WhenAll(
@@ -67,13 +86,27 @@ public sealed class NatsWorker(
                            queueGroup: QueueGroup,
                            cancellationToken: cancellationToken))
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             try
             {
-                var json = message.Data is { Length: > 0 }
-                    ? Encoding.UTF8.GetString(message.Data)
-                    : "{}";
-                var parsed = new TMessage().Descriptor.Parser.ParseJson(json);
-                await handler((TMessage)parsed, cancellationToken);
+                await messageProcessor.ProcessAsync(
+                    async processingToken =>
+                    {
+                        var json = message.Data is { Length: > 0 }
+                            ? Encoding.UTF8.GetString(message.Data)
+                            : "{}";
+                        var parsed = new TMessage().Descriptor.Parser.ParseJson(json);
+                        await handler((TMessage)parsed, processingToken);
+                    },
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -92,9 +125,20 @@ public sealed class NatsWorker(
                            queueGroup: QueueGroup,
                            cancellationToken: cancellationToken))
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             try
             {
-                await handler(message, cancellationToken);
+                await messageProcessor.ProcessAsync(
+                    processingToken => handler(message, processingToken),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

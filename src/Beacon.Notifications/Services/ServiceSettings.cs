@@ -20,4 +20,6 @@ public sealed class EscalationSettings
 public sealed class HostShutdownSettings
 {
     public int ShutdownTimeoutSeconds { get; set; } = 30;
+
+    public int WorkerDrainTimeoutSeconds { get; set; } = 20;
 }

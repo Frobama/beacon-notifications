@@ -6,10 +6,12 @@ using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using NATS.Client.Core;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
+builder.WebHost.UseUrls(
+    builder.Configuration["Http:Url"] ?? "http://0.0.0.0:8080");
 
 builder.Services
     .AddOptions<NatsSettings>()
@@ -51,11 +53,17 @@ builder.Services
 builder.Services
     .AddOptions<HostShutdownSettings>()
     .Bind(builder.Configuration.GetSection("HostOptions"))
-    .Validate(settings => settings.ShutdownTimeoutSeconds is >= 1 and <= 600, "HostOptions:ShutdownTimeoutSeconds must be between 1 and 600.")
+    .Validate(settings =>
+        settings.ShutdownTimeoutSeconds is >= 2 and <= 600 &&
+        settings.WorkerDrainTimeoutSeconds is >= 1 &&
+        settings.WorkerDrainTimeoutSeconds < settings.ShutdownTimeoutSeconds,
+        "Worker drain timeout must be at least one second and less than the shutdown timeout.")
     .ValidateOnStart();
-builder.Services.AddOptions<HostOptions>().Configure<IOptions<HostShutdownSettings>>(
-    (hostOptions, settings) =>
-        hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(settings.Value.ShutdownTimeoutSeconds));
+builder.Services
+    .AddOptions<HostOptions>()
+    .Configure<IOptions<HostShutdownSettings>>(
+        (hostOptions, settings) =>
+            hostOptions.ShutdownTimeout = TimeSpan.FromSeconds(settings.Value.ShutdownTimeoutSeconds));
 
 builder.Services.AddSingleton<IMongoClient>(services =>
     new MongoClient(services.GetRequiredService<IOptions<MongoSettings>>().Value.ConnectionString));
@@ -70,10 +78,15 @@ builder.Services.AddSingleton<INatsConnection>(services =>
         Name = "beacon-notifications",
         LoggerFactory = services.GetRequiredService<ILoggerFactory>()
     }));
+builder.Services.AddSingleton<INatsHealthProbe, NatsHealthProbe>();
+builder.Services.AddSingleton<ReadinessProbe>();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<OnCallService>();
 builder.Services.AddSingleton<INotificationEventPublisher, NatsNotificationEventPublisher>();
 builder.Services.AddSingleton<NotificationRequestHandler>();
+builder.Services.AddSingleton(services =>
+    new GracefulMessageProcessor(TimeSpan.FromSeconds(
+        services.GetRequiredService<IOptions<HostShutdownSettings>>().Value.WorkerDrainTimeoutSeconds)));
 builder.Services.AddSingleton<EscalationService>();
 
 builder.Services.AddSingleton<LogNotificationChannel>();
@@ -90,4 +103,6 @@ builder.Services.AddHostedService<DemoDataSeeder>();
 builder.Services.AddHostedService<EscalationWorker>();
 builder.Services.AddHostedService<NatsWorker>();
 
-await builder.Build().RunAsync();
+var app = builder.Build();
+app.MapBeaconHealthEndpoints();
+await app.RunAsync();

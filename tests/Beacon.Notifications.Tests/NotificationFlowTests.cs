@@ -178,6 +178,60 @@ public sealed class NotificationFlowTests
     }
 
     [Fact]
+    public async Task DoesNotCreateEscalationWithoutTeamOrPolicyLevelOne()
+    {
+        var channel = new FakeNotificationChannel();
+        var publisher = new FakeEventPublisher();
+        var missingTeamRepository = new InMemoryNotificationRepository();
+        var missingTeamService = CreateEscalationService(missingTeamRepository, channel, publisher);
+        await missingTeamService.HandleIncidentOpenedAsync(
+            CreateIncident("incident-no-team"),
+            CancellationToken.None);
+        Assert.Null(await missingTeamRepository.GetEscalationAsync("incident-no-team", CancellationToken.None));
+
+        var missingPolicyRepository = new InMemoryNotificationRepository();
+        missingPolicyRepository.Add(new Team { Id = "platform", Services = ["*"] });
+        var missingPolicyService = CreateEscalationService(missingPolicyRepository, channel, publisher);
+        await missingPolicyService.HandleIncidentOpenedAsync(
+            CreateIncident("incident-no-policy"),
+            CancellationToken.None);
+        Assert.Null(await missingPolicyRepository.GetEscalationAsync("incident-no-policy", CancellationToken.None));
+
+        var noLevelOneRepository = CreateDemoRepository(DateTime.UtcNow);
+        noLevelOneRepository.Add(new EscalationPolicy
+        {
+            Id = "invalid-policy",
+            TeamId = "platform",
+            Levels = [new EscalationLevel { Level = 2, UserIds = ["bruno"] }]
+        });
+        var noLevelOneService = CreateEscalationService(noLevelOneRepository, channel, publisher);
+        await noLevelOneService.HandleIncidentOpenedAsync(
+            CreateIncident("incident-no-level-one"),
+            CancellationToken.None);
+        Assert.Null(await noLevelOneRepository.GetEscalationAsync("incident-no-level-one", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task MarksEscalationExhaustedIfItsPolicyWasRemoved()
+    {
+        var repository = CreateDemoRepository(DateTime.UtcNow);
+        var demo = DemoDataFactory.Create(DateTime.UtcNow);
+        var service = CreateEscalationService(repository, new FakeNotificationChannel(), new FakeEventPublisher());
+        await service.HandleIncidentOpenedAsync(CreateIncident("incident-no-policy"), CancellationToken.None);
+        repository.MakeDue("incident-no-policy", DateTime.UtcNow.AddMinutes(2));
+        repository.Remove(demo.Policy);
+
+        await service.ProcessDueEscalationAsync(
+            "incident-no-policy",
+            DateTime.UtcNow.AddMinutes(2),
+            CancellationToken.None);
+
+        Assert.Equal(
+            EscalationStatus.Exhausted,
+            (await repository.GetEscalationAsync("incident-no-policy", CancellationToken.None))?.Status);
+    }
+
+    [Fact]
     public async Task AtomicLevelUpdateAllowsOnlyOneReplicaToAdvance()
     {
         var repository = CreateDemoRepository(DateTime.UtcNow);

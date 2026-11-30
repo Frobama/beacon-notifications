@@ -10,5 +10,7 @@ RUN dotnet publish src/Beacon.Notifications/Beacon.Notifications.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
+EXPOSE 8080
+ENV ASPNETCORE_HTTP_PORTS=8080
 USER app
 ENTRYPOINT ["dotnet", "Beacon.Notifications.dll"]
